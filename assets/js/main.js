@@ -36,6 +36,8 @@ import { openShop, openRecords } from './shop.js';
 import { TitleShow } from './titleshow.js';
 import { startLang, tr, LANG_NAMES } from './i18n.js';
 import { Fx } from './fx.js';
+import { Juice } from './juice.js';
+import { icon } from './icons.js';
 import { ViewGun } from './viewgun.js';
 import { EventFx } from './evfx.js';
 import { PR, PC, F } from './player.js';
@@ -60,7 +62,7 @@ const signInWith = (info) => (IS_WEB && !info.webReturn ? [] : info.providers);
 // sharp 0..1, aa = edge anti-aliasing, glow 0..1.5, cap = frame rate. Controls: btnSize, btnAlpha, lefty, btnPos.
 const settings = Object.assign({ quality: !N && !ON_PC ? 'low' : 'high', sens: 1, invert: false, music: 0.5, sfx: 0.8, haptics: true, fps: false, name: '', gfxSafe: 0, map: 1,
   res: 0.75, autoRes: true, autoLvl: 0, deadL: 0.16, deadR: 0.16, sharp: 0.35, aa: true, glow: 1, cap: 60, btnSize: 1, btnAlpha: 0.9, lefty: false, fpsPos: null, btnPos: null, aimSens: 1,
-  camFollow: 1, aimHelp: 0.5, bright: 0.5, pcRes: 'auto', tips: true, nav: true, relicMark: true, graffiti: true, cpEmote: '', ghosts: true, ghostMe: true, chatMute: false, chatBlock: [], ghostHide: [], color: 0, vsync: true, lang: 'auto', rules: { cps: -1, haz: -1, rope: -1 } }, store.get('settings', {}));
+  shake: 1, shadows: true, camFollow: 1, aimHelp: 0.5, bright: 0.5, pcRes: 'auto', tips: true, nav: true, relicMark: true, graffiti: true, cpEmote: '', ghosts: true, ghostMe: true, chatMute: false, chatBlock: [], ghostHide: [], color: 0, vsync: true, lang: 'auto', rules: { cps: -1, haz: -1, rope: -1 } }, store.get('settings', {}));
 // On a PC it goes from 60 to 144, and starts at the top: the screen is the real limit anyway.
 if (ON_PC && !settings.pcFps) { settings.pcFps = true; settings.cap = 144; }
 if (!(ON_PC ? [60, 90, 120, 144] : [30, 60, 90, 120]).includes(settings.cap)) settings.cap = ON_PC ? 144 : 60;
@@ -179,6 +181,12 @@ const ui = (app.ui = {
     const el = hudEl('#hCoins');
     putHtml(el, `<i class="coin"></i>${n}`);
     if (pop && el.animate) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.28)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+  },
+  // Another hundred metres.
+  height(m) {
+    const el = $('#hHeight');
+    el.textContent = `${m} m`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
   },
   // A big message in the middle, like the zone titles.
   banner(small, big, sub, color) {
@@ -650,11 +658,13 @@ function show(html, h = {}, dim = true) {
   m.innerHTML = html;
   m.scrollTop = 0;
   m.className = 'on' + (dim ? ' dim' : '');
+  document.body.classList.toggle('inmenu', dim);
   handlers = h;
   app.back = h.back || null;
 }
 function hideMenu() {
   $('#menu').className = '';
+  document.body.classList.remove('inmenu');
   $('#menu').innerHTML = '';
   handlers = {};
   app.back = null;
@@ -791,7 +801,7 @@ const genSvg = (next) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="$
 const genShown = (cur) => (cur >= MAPS.length && mapDef(cur) ? cur : mapDef(settings.genAt) ? settings.genAt : todayMap());
 function genCard(id, sel, act = 'gpick') {
   const d = mapDef(id), today = id === todayMap();
-  return `<button class="map gen ${sel ? 'sel' : ''}${d.holiday ? ' hol' : ''}" data-a="${act}" data-m="${id}" style="--acc:${d.accent}">
+  return `<button class="map gen ${sel ? 'sel' : ''}${d.holiday ? ' hol' : ''}" data-a="${act}" data-m="${id}" style="--acc:${d.accent};--bg:url(img/map${d.base}.webp)">
     <b>${esc(d.name)}</b><small>${esc(genAbout(d))}</small>
     <span class="gtags"><em class="gr g${d.grade}">${GRADES[d.grade]}</em>${d.muts.map((m) => `<em>${MUTATORS[m].name}</em>`).join('')}${today ? '<em class="today">Today</em>' : ''}</span></button>`;
 }
@@ -815,7 +825,7 @@ function genActs(cur, set) {
 }
 
 function mapCards(sel) {
-  return `<div class="maps">${MAP_ORDER.map((i) => MAPS[i]).map((m) => `<button class="map m${m.id} ${sel === m.id ? 'sel' : ''}" data-a="map" data-m="${m.id}"><b>${m.name}</b></button>`).join('')}</div>`;
+  return `<div class="maps">${MAP_ORDER.map((i) => MAPS[i]).map((m) => `<button class="map m${m.id} ${sel === m.id ? 'sel' : ''}" data-a="map" data-m="${m.id}"><i></i><b>${m.name}</b></button>`).join('')}</div>`;
 }
 
 function pickMap(id, redraw) {
@@ -858,27 +868,28 @@ function title() {
   const off = ban ? ' aria-disabled="true"' : '';
   const why = ban ? `Banned: ${esc(ban.reason || 'No reason given')}` : '';
   const notice = ban ? '' : app.maintenance ? `<p class="notice warn">${esc(app.maintenance)}</p>` : app.announcement ? `<p class="notice">${esc(app.announcement)}</p>` : '';
-  show(`<div class="title${ban ? ' banned' : ''}">
-    <div class="brand">
+  const bests = Object.entries(best).map(([d, t]) => `${DIFFS[d].name} ${fmtTime(t)}`).join(' · ');
+  const nav = (a, ic, name, extra = '', locked = off) => `<button class="nv" data-a="${a}"${locked}>${icon(ic)}<span>${name}</span>${extra}</button>`;
+  show(`<div class="title${ban ? ' banned' : ''}"><div class="mainbtns">
+    <div class="ttop">
       <div class="logo">STICKMAN<span>UP</span></div>
-      ${ban ? banCard(ban) : ''}
-      <p class="ver">v${esc(VERSION)} · ${M.name} · ${Object.keys(best).length ? 'Best ' + Object.entries(best).map(([d, t]) => `${DIFFS[d].name} ${fmtTime(t)}`).join(' · ') : 'Not climbed yet'}</p>
-      <p class="ver made">Made by TheOCProductions &amp; ShortGG</p>
-      ${notice}
-      ${!ban && cloud.coinX() > COIN_X ? `<p class="notice coinx">🪙 ${tr(`${cloud.coinX()}x coins on every map`)}</p>` : ''}
-      ${ban ? '' : `<button class="btn sm donate" data-a="donate">♥ Donate</button>`}
+      <button class="chip acctbtn" data-a="account">${icon('user')}<span>${acct ? esc(acct.user.provider === 'guest' ? 'Guest · sign in' : acct.user.name) : 'Sign in'}</span>${roleChip(myRole())}</button>
+      <button class="chip shopbtn" data-a="shop"${off} aria-label="Shop"><span class="wal"><i class="coin"></i>${myCoins()}</span></button>
     </div>
-    <div class="mainbtns">
-      ${save ? `<button class="btn primary" data-a="cont"${off}><b>Continue climb</b><small>${ban ? why : `${esc(mapName(save.map || 0))} · ${DIFFS[save.diff].name} · ${Math.round(save.pos[1] - 2)} m · ${fmtTime(save.t)}`}</small></button>` : ''}
-      <button class="btn ${save ? '' : 'primary'}" data-a="solo"${off}><b>Solo climb</b>${ban ? `<small>${why}</small>` : ''}</button>
-      <button class="btn daily${today.holiday ? ' hol' : ''}" data-a="daily"${off} style="--acc:${today.accent}"><b>Today's climb</b><small>${ban ? why : `${esc(today.name)} · ${GRADES[today.grade]}${today.holiday ? ' · Holiday' : ''}`}</small></button>
-      <button class="btn" data-a="host"${off}><b>Host a game</b>${ban ? `<small>${why}</small>` : ''}</button>
-      <button class="btn" data-a="join"${off}><b>Join a game</b>${ban ? `<small>${why}</small>` : ''}</button>
-      <div class="row"><button class="btn sm frbtn" data-a="friends"${off}><span>Friends</span><span id="frCount">${friendBadge()}</span></button><button class="btn sm" data-a="browser"${off}>Server browser</button></div>
-      <div class="row"><button class="btn sm acctbtn" data-a="account"><span>${acct ? esc(acct.user.provider === 'guest' ? 'Guest · sign in' : acct.user.name) : 'Sign in'}</span>${roleChip(myRole())}</button><button class="btn sm shopbtn" data-a="shop"${off}><span>Shop</span><span class="wal"><i class="coin"></i>${myCoins()}</span></button></div>
-      <div class="row three"><button class="btn sm" data-a="records"${off}>Records</button><button class="btn sm" data-a="settings"${off}>Settings</button><button class="btn sm" data-a="how"${off}>How to play</button></div>
-      <div id="termSlot">${termButton()}</div>
-      ${DESK ? '<button class="btn sm" data-a="quit">Quit game</button>' : ''}
+    <div class="tmid">
+      <div class="play">
+        ${ban ? banCard(ban) : ''}
+        ${save ? `<button class="btn primary" data-a="cont"${off}>${icon('play')}<b>Continue climb</b><small>${ban ? why : `${esc(mapName(save.map || 0))} · ${DIFFS[save.diff].name} · ${Math.round(save.pos[1] - 2)} m · ${fmtTime(save.t)}`}</small></button>` : ''}
+        <button class="btn ${save ? '' : 'primary'}" data-a="solo"${off}>${icon('mountain')}<b>Solo climb</b>${ban ? `<small>${why}</small>` : ''}</button>
+        <button class="btn daily" data-a="daily"${off}>${icon('calendar-days')}<b>Today's climb</b><small>${ban ? why : `${esc(today.name)} · ${GRADES[today.grade]}${today.holiday ? ' · Holiday' : ''}`}</small></button>
+        <div class="row"><button class="btn half" data-a="host"${off}>${icon('plus')}<b>Host a game</b></button><button class="btn half" data-a="join"${off}>${icon('log-in')}<b>Join a game</b></button></div>
+      </div>
+      <div class="news">${notice}${!ban && cloud.coinX() > COIN_X ? `<p class="notice coinx">${tr(`${cloud.coinX()}x coins on every map`)}</p>` : ''}</div>
+    </div>
+    <div class="tnav">
+      ${nav('friends', 'users', 'Friends', `<em id="frCount">${friendBadge()}</em>`)}${nav('browser', 'globe', 'Servers')}${nav('shop', 'shopping-bag', 'Shop')}${nav('records', 'trophy', 'Records')}${nav('settings', 'settings', 'Settings')}${nav('how', 'circle-help', 'How to play')}${ban ? '' : nav('donate', 'heart', 'Donate')}<div id="termSlot">${termButton()}</div>${DESK ? nav('quit', 'power', 'Quit', '', '') : ''}
+    </div>
+    <p class="ver">${M.name}${bests ? ' · ' + bests : ''}<i>v${esc(VERSION)} · TheOCProductions &amp; ShortGG</i></p>
     </div></div>`, lockedIf(ban, {
     shop: () => { app.screen = 'shop'; openShop(shopCtx, title); },
     records: () => { app.screen = 'records'; openRecords(shopCtx, title, settings.map); },
@@ -1589,6 +1600,8 @@ function settingsScreen(back) {
     ${chk('vsync', 'VSync')}
     ${chk('autoRes', 'Auto graphics')}
     ${chk('lite', 'Simple lighting')}` : ''}
+    ${settings.quality === 'low' ? '' : chk('shadows', 'Shadows')}
+    <label>Camera effects ${val('shake', '%')}${range('shake', 0, 1.5, 0.05, '%')}</label>
     <h3>Controls</h3>
     ${ON_PC ? '' : `<label>Button size ${val('btnSize', '%')}${range('btnSize', 0.7, 1.5, 0.05, '%')}</label>
     <label>Button opacity ${val('btnAlpha', '%')}${range('btnAlpha', 0.3, 1, 0.05, '%')}</label>`}
@@ -1712,6 +1725,7 @@ function applyGraphics() {
 // The player's picture settings, less whatever automatic graphics has taken off right now.
 function applyLook() {
   const R = app.renderer;
+  if (R && !R.native && R.moon) R.moon.castShadow = R.q.shadow > 0 && settings.shadows !== false;
   if (!R || !R.native) return;
   const s = settings.autoRes && auto ? auto.step : STEPS[0];
   // Short of CPU time: less to keep up to date, a little less to draw, the extras turned down.
@@ -1722,6 +1736,7 @@ function applyLook() {
   R.mirror.setFar(far);
   R.look.scale = s.res;
   R.look.sharp = settings.sharp * s.sharp;
+  R.look.shadow = settings.shadows !== false && settings.quality !== 'low' && !thin && s.sh ? 1 : 0;
   R.look.aa = !!settings.aa && !!s.aa;
   R.look.glow = settings.glow * s.glow;
   R.q.bloom = R.look.glow > 0.01;
@@ -1827,7 +1842,7 @@ function applyLayout() {
     if (!el) continue;
     const [dx, dy, size] = BTN[id], c = pos[id] || [dx * k, dy * k], sz = size * k;
     el.style.width = el.style.height = sz + 'px';
-    el.style.fontSize = (id === 'bJump' ? 14 : id === 'bAct' ? 10 : 11) * Math.min(1.25, k) + 'px';
+    el.style.fontSize = (id === 'bJump' ? 12 : 10) * Math.min(1.25, k) + 'px';
     el.style[side] = `calc(${c[0] - sz / 2}px + var(--i${side[0]}))`;
     el.style[other] = 'auto';
     el.style.bottom = `calc(${c[1] - sz / 2}px + var(--ib))`;
@@ -2012,6 +2027,7 @@ function howTo(back) {
     <div><b>Legendary suits</b>Some can be bought for a lot of coins. Some are earned by what you do on Hardcore. The rest are relics, on the maps on any difficulty: at the end of the relic courses and in the maze gardens.</div>
     <div><b>Mazes</b>Creatures hunt you through the corridors once they notice you. You have 3 hearts in each maze: a bite takes one, and with none left you go back to the checkpoint. SHOOT paralyses a creature for a while.</div>
     <div><b>Relic courses</b>Each map has four hard parkour courses out past the route, each with a relic at the end that opens things in the shop. Look for a gate with a pillar of light: a marker on the screen and gems on the height bar show where the nearest ones are. A fall brings you back to the last green marker on the course, and the ring at the end takes you back to the route.</div>
+    <div><b>Flow</b>Climb without a fall or a stop and it builds. Coins, wall jumps, dashes and new heights add to it.</div>
     <div><b>Records</b>The title screen keeps your best climbs on every map: how high you got, on which difficulty, how many falls, how long and how many coins.</div>
     <div><b>SHOOT</b>Doors block some bridges. Hold SHOOT to aim at the round target and let go to open the door for the whole team. A shot paralyses monsters, bats and jumpers for a few seconds, and longer with better weapons. Weapons are in the shop.</div>
     <div><b>Storm Tower</b>When a yellow ring appears under you, lightning is coming for you: tap SHIELD right away. Rods glow before they strike: get away from them or SHIELD. Laser bars spin low (jump them) and laser gates switch on and off. Fans and gusts blow you around: GRAB or wait for them to stop. Ice is slippery, cracked floors fall away, pads launch you up.</div>
@@ -2054,6 +2070,7 @@ function beginGame(s, g) {
   for (const r of app.pool.jumpers || []) r.hide();
   for (const l of app.pool.ropes) l.mesh.visible = false;
   app.game = new Game(app, s, g);
+  app.juice.reset(app.game);
   app.graffiti.clear();
   loadSprays(app.game.map);
   app.ghostRec = new GhostRec();
@@ -2078,6 +2095,7 @@ function endGame() {
   closeEmotes();
   if (app.game && !app.game.won) ghostEnd(app.game, false);
   if (app.game) { app.game.destroy(); app.game = null; }
+  app.juice.reset(null);
   chatRoom(null);
   $('#hChat').hidden = true;
   app.graffiti.clear();
@@ -2146,7 +2164,7 @@ function trMenu(back) {
 }
 
 // ---------- the team's terminal (terminal.js) ----------
-const termButton = () => (live.staff() ? `<button class="btn sm termbtn" data-a="term"><span>Terminal</span>${live.staff().vanished ? '<em class="termvan">VANISHED</em>' : ''}</button>` : '');
+const termButton = () => (live.staff() ? `<button class="nv termbtn" data-a="term">${icon('terminal')}<span>Terminal</span>${live.staff().vanished ? '<em class="termvan">VANISHED</em>' : ''}</button>` : '');
 // What the server said to do after /watch or /join. A solo climb is saved first, to carry on later; a game with others is not
 // left without asking.
 function teamAct(m) {
@@ -2261,13 +2279,19 @@ app.finish = (r) => {
   app.input.enabled = false;
   app.input.reset();
   setTimeout(() => {
-    show(`<div class="results">${r.record ? '<div class="rec">New best time</div>' : ''}<h1>SUMMIT REACHED</h1>
-      <p class="sub">${r.players > 1 ? `${r.players} climbers` : 'You'} reached the top of ${esc(mapName(r.map || 0))} on ${DIFFS[r.diff].name}.</p>
+    // How well it went: gold for hardly a fall, silver for a few, bronze for making it at all.
+    const per = r.falls / Math.max(1, r.players), medal = per < 1 ? 'gold' : per < 6 ? 'silver' : 'bronze', flow = app.juice.best;
+    $('#hud').classList.remove('on'); $('#touch').classList.remove('on');
+    show(`<div class="results">
+      <div class="medal ${medal}">${icon('mountain')}</div>
+      <h1>Summit reached</h1>
+      <p class="sub">${esc(mapName(r.map || 0))} · ${DIFFS[r.diff].name}${r.players > 1 ? ` · ${r.players} climbers` : ''}</p>
+      ${r.record ? '<div class="rec">New best time</div>' : ''}
       ${traitorLine(r.tr)}
-      <div class="stats"><div><b>${fmtTime(r.time)}</b><small>Time</small></div><div><b>${r.falls}</b><small>Falls</small></div><div><b>${fmtTime(r.best)}</b><small>Best on ${DIFFS[r.diff].name}</small></div><div><b><i class="coin"></i>${r.coins}</b><small>Coins, ${r.bonus} of them for the top</small></div></div>
+      <div class="stats"><div><b>${fmtTime(r.time)}</b><small>Time</small></div><div><b>${fmtTime(r.best)}</b><small>Best</small></div><div><b>${r.falls}</b><small>Falls</small></div><div><b>x${Math.max(1, flow)}</b><small>Best flow</small></div><div><b><i class="coin"></i>${r.coins}</b><small>Coins</small></div></div>
       ${r.firstWin ? `<div class="rec gold">First win on ${DIFFS[r.diff].name}: ${r.firstWin} coins</div>` : ''}
       ${(r.unlocked || []).map((n) => `<div class="rec gold">Legendary unlocked: ${esc(n)}</div>`).join('')}
-      <button class="btn primary" data-a="back" style="max-width:320px;margin:auto;align-items:center"><b>Back to title</b></button></div>`, {
+      <button class="btn primary" data-a="back" style="max-width:320px;margin:auto"><b>Back to title</b></button></div>`, {
       back: () => { endGame(); title(); },
     });
   }, 1800);
@@ -2376,6 +2400,7 @@ function boot() {
   report('stage', { s: 'world' });
   app.pool = makePool(app.renderer.scene);
   app.fx = new Fx(app.renderer.scene);
+  app.juice = new Juice(app, settings);
   app.viewGun = new ViewGun(app.renderer.scene);
   app.evfx = new EventFx(app.renderer.scene);
   app.graffiti = new Graffiti(app.renderer.scene);
@@ -2387,6 +2412,7 @@ function boot() {
   app.input = new Input($('#touch'));
   app.input.onPause = () => { if (app.screen === 'game') pause(); else if (app.screen === 'pause') resume(); else if (ON_PC && app.screen !== 'title') goBack(); };
   app.input.onTip = () => { if (app.screen === 'game' && ui.nearTip) ui.tip(ui.nearTip); };
+  for (const [id, k] of [['bJump', 'chevrons-up'], ['bGrab', 'hand'], ['bReel', 'arrow-up-to-line'], ['bAct', 'link'], ['bShoot', 'crosshair'], ['bShield', 'shield'], ['bDash', 'wind'], ['hEmote', 'smile'], ['hChat', 'message-circle'], ['hTr', 'search'], ['hSab', 'drama']]) document.getElementById(id).insertAdjacentHTML('afterbegin', icon(k));
   if (ON_PC) for (const [id, key] of [['bJump', 'Space'], ['bGrab', 'C'], ['bReel', 'E'], ['bAct', 'F'], ['bShoot', 'Right + Left'], ['bShield', 'Q'], ['bDash', 'Shift']]) {
     const k = document.createElement('kbd');
     k.textContent = key;
@@ -2525,6 +2551,7 @@ function frame(now) {
   if (app.screen === 'settings') padTester();
   const w0 = performance.now();
   heartbeat(now);
+  app.juice.before();
   if (app.game) {
     const g = app.game, me = g.me;
     g.update(dt, app.paused);
@@ -2537,6 +2564,7 @@ function frame(now) {
     app.viewGun.update(dt, app.renderer.camera, app.spec.view ? app.spec.fpK || 0 : 0, app.spec.view);
   } else { titleScene(dt); app.viewGun.update(dt, app.renderer.camera, 0, null); }
   live.tick(dt);
+  if (app.game) app.juice.after(dt, app.paused);
   if (app.renderer.lost) return;
   app.renderer.render();
   app.pool.tick();

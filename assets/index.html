@@ -15,6 +15,7 @@
 <meta name="apple-mobile-web-app-title" content="StickManUp">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#03060a">
+<link rel="preload" href="fonts/rubik-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "three": "./lib/three.module.js", "three/addons/": "./lib/addons/" } }</script>
 <script src="js/compat.js"></script>
@@ -52,11 +53,13 @@
   <div id="hCoins"></div>
   <div id="hAlt"><div class="track"></div><div class="marks"></div></div>
   <div id="hWarn"></div>
+  <div id="hFlow" hidden><span>FLOW</span><b></b><i></i></div>
+  <div id="hHeight"></div>
   <div id="hPlayers"></div>
-  <button class="hb" id="hEmote" aria-label="Emotes"><span>😀</span></button>
-  <button class="hb" id="hChat" aria-label="Chat" hidden><span>💬</span><em data-chatn></em></button>
-  <button class="hb" id="hTr" aria-label="Traitor mode: clues and vote" hidden><span>🔎</span></button>
-  <button class="hb" id="hSab" aria-label="Sabotage" hidden><span>🎭</span></button>
+  <button class="hb" id="hEmote" aria-label="Emotes"></button>
+  <button class="hb" id="hChat" aria-label="Chat" hidden><em data-chatn></em></button>
+  <button class="hb" id="hTr" aria-label="Traitor mode: clues and vote" hidden></button>
+  <button class="hb" id="hSab" aria-label="Sabotage" hidden></button>
   <div id="fpsArea"><div id="hFps"></div></div>
   <div id="cross"><i></i></div>
   <div id="padCard"></div>

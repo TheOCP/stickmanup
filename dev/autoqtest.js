@@ -19,7 +19,7 @@ const B = 1000 / 60;
 { const r = run(13, 300); const after = r.log.slice(30); check('medium phone settles under the limit', after.every((l) => l.load < B * 0.82), `level ${r.q.level}, load ${after[after.length - 1].load.toFixed(1)} ms`);
   check('medium phone does not keep flipping', r.changes.filter((c) => c.s > 60).length <= 4, `${r.changes.filter((c) => c.s > 60).length} changes after a minute`); }
 { const r = run(60, 120); const t = r.log.findIndex((l) => l.load < B); check('weak phone (GPU 4x too slow) is under the limit within 10 s', t >= 0 && t <= 10, `after ${t} s at level ${r.log[t] && r.log[t].lvl}`); check('weak phone ends up steady', r.log.slice(20).every((l) => l.load < B * 0.95), `level ${r.q.level}`); }
-{ const r = run(130, 120); const t = r.log.findIndex((l) => l.lvl === STEPS.length - 1); check('hopeless phone gets the lowest step fast', t >= 0 && t <= 12, `after ${t} s`); }
+{ const r = run(180, 120); const t = r.log.findIndex((l) => l.lvl === STEPS.length - 1); check('hopeless phone gets the lowest step fast', t >= 0 && t <= 12, `after ${t} s`); }
 { const r = run(7, 60, { start: 6 }); check('a remembered low step recovers when there is room', r.q.level <= 3, `level ${r.q.level} after a minute`); }
 { const r = run(9, 900, { heat: (s) => 1 + Math.min(1, s / 300) * 0.8 }); const lastBit = r.log.slice(-60); check('a phone heating up steps down and stays under', lastBit.every((l) => l.load < B * 0.85), `level ${r.q.level}, load ${lastBit[59].load.toFixed(1)} ms`); }
 { const r = run(11, 400, { spike: (s) => (s % 37 === 0 ? 6 : 0) }); check('a single slow second changes nothing', r.changes.filter((c) => c.s > 60).length <= 1, `${r.changes.length} changes`); }

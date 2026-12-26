@@ -2,7 +2,7 @@
 // tap, while the cards are on the right.
 import { RARITY, SUITS, LEGENDS, OWNERS, FACES, HATS, HAIRS, COL_W, COL_ARMS, ARM_W, TEX, FACE_W, FACE_H, paintSuit, drawFace, suitIsDark } from './skins.js';
 import { gearTris, gunInfo, GEAR_AT, GEAR_TALL, HAIR_TOP } from './gear.js';
-import { coins, owned, unlocked, equip, worn, myLook, relicCounts, runsOf, totals } from './profile.js';
+import { RELIC_COUNT, coins, owned, unlocked, equip, worn, myLook, relicCounts, runsOf, totals } from './profile.js';
 import { needOf, whereOf } from './relics.js';
 import { RELIC_AT } from './relicspots.js';
 import { buyItem } from './cloud.js';

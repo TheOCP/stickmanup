@@ -169,7 +169,7 @@ function suitMat(suit) {
     // The suit's own picture also glows a little, so it reads in the dark maps like the plain colours do; a suit with lit parts
     // glows from its own picture of them instead.
     const lit = suit.lit ? texOf(paintLit(suit, 360)) : null;
-    m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: lit || t, emissive: 0xffffff, emissiveIntensity: lit ? LIT_K : suit.glow ?? 0.42, roughness: suit.rough ?? 0.5, metalness: suit.metal ?? 0.05 });
+    m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: lit || t, emissive: 0xffffff, emissiveIntensity: lit ? LIT_K : suit.glow ?? 0.2, roughness: suit.rough ?? 0.5, metalness: suit.metal ?? 0.05 });
   }
   SUIT_MATS.set(suit.id, m);
   return m;
@@ -397,9 +397,9 @@ export class Stickman {
     this.g = new THREE.Group(); // at the physics centre, turned to face movement
     this.body = new THREE.Group(); // squash, lean and spin
     this.g.add(this.body);
-    const limbMat = (this.limbMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.1), roughness: 0.35, metalness: 0.1, emissive: color, emissiveIntensity: 0.6 }));
+    const limbMat = (this.limbMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.1), roughness: 0.35, metalness: 0.1, emissive: color, emissiveIntensity: 0.2 }));
     // The head is the same colour as the body (a touch lighter), with a dark face drawn on it.
-    const headMat = (this.headMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.22), roughness: 0.3, metalness: 0.1, emissive: color, emissiveIntensity: 0.45 }));
+    const headMat = (this.headMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.22), roughness: 0.3, metalness: 0.1, emissive: color, emissiveIntensity: 0.16 }));
     const ink = (this.inkMat = new THREE.MeshBasicMaterial({ color: 0x0a0d14 }));
     ink.userData.live = true;
     // These change colour while the game runs (the player's pick), so the native renderer must keep

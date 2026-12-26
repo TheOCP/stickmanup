@@ -30,7 +30,8 @@ const GLASS_FS = () => `#include <fog_pars_fragment>
   void main(){
     vec3 n = normalize(vN), V = normalize(cameraPosition - vW);
     vec2 d = vW.xz - vC.xy;
-    float R = vC.z, y = vW.y, u = atan(d.y, d.x) * R;
+    // Rounded: the last digits differ from pixel to pixel, and the random numbers below would turn that into static.
+    float R = floor(vC.z * 100.0 + 0.5) / 100.0, y = vW.y, u = atan(d.y, d.x) * R;
     // How big a pixel is on the wall: no seam where the angle wraps round, as fwidth of it would have.
     float mpp = max(length(dFdx(vW)), length(dFdy(vW)));
     float cols = 2.0 * floor(R * 3.1416 / 1.55 + 0.5), cw = R * 6.2832 / cols;

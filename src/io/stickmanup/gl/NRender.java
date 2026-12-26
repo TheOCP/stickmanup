@@ -76,6 +76,8 @@ public final class NRender {
         boolean fc, vis, imDirty = true;
         /** Held in front of the eyes (viewgun.js): mw is its place from the camera, not in the world. */
         boolean eye;
+        /** Throws a shadow. */
+        boolean cs;
         Prog vaoProg;
         ByteBuffer im, ic;
         float[] bs;
@@ -90,7 +92,7 @@ public final class NRender {
         // Looked up once at link time; the frame path never touches the map.
         int lModel = -1, lView = -1, lProj = -1, lUv = -1, lInst = -1, lColor = -1, lEmis = -1, lOp = -1, lRough = -1, lMetal = -1, lPanel = -1,
                 lHasTex = -1, lCam = -1, lHemiS = -1, lHemiG = -1, lHemiI = -1, lMoonC = -1, lMoonI = -1, lMoonD = -1, lFogC = -1, lFogD = -1, lFog = -1,
-                lExp = -1, lSpec = -1, lKind = -1, lMV = -1, lMM = -1, lFC = -1, lFD = -1, lFogOut = -1;
+                lExp = -1, lSpec = -1, lKind = -1, lMV = -1, lMM = -1, lFC = -1, lFD = -1, lFogOut = -1, lLight = -1, lShK = -1;
         /** Whether this program holds the view for what is in front of the eyes right now. */
         boolean eyeNow;
         /** The frame this program last got the camera and lights, and the material it holds. */
@@ -109,7 +111,7 @@ public final class NRender {
     private Obj[] byId = new Obj[256];
     private final List<Obj> objs = new ArrayList<>();
     private final Map<Integer, Tex> texs = new HashMap<>();
-    private final float[] env = new float[32], view = new float[16], proj = new float[16], vp = new float[16], cam = new float[3], viewEye = new float[16];
+    private final float[] env = new float[40], view = new float[16], proj = new float[16], vp = new float[16], cam = new float[3], viewEye = new float[16];
     private final float[] camIn = new float[35], trs = new float[10], tmp = new float[16], mulTmp = new float[16];
     private static final float[] IDENT3 = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     private final float[][] planes = new float[6][4];
@@ -142,6 +144,13 @@ public final class NRender {
     private int cur, frameId, warmAt;
     private boolean liteOn;
     private Prog lite;
+    // Shadows round the climber: a square picture of depths seen from the light. Left out for good if a phone can't make it.
+    private static final int SH_N = 1024, SH_UNIT = 7;
+    private static final float SH_R = 22f, SH_D = 70f;
+    private Prog litS, depthP;
+    private int shTex, shFbo;
+    private boolean shadowOk, shadowNow;
+    private final float[] light = new float[16];
     // What is already set, so the same GL state is not sent again for every object.
     private int sProg, sVao, sDepthTest, sDepthMask, sBlend, sBlendDst, sCull, sCullFace, sTex, sEmTex;
 
@@ -398,6 +407,7 @@ public final class NRender {
             ob.ro = i(o.get("ro"));
             ob.fc = i(o.get("fc")) == 1;
             ob.eye = i(o.get("eye")) == 1;
+            ob.cs = i(o.get("cs")) == 1;
             ob.inst = i(o.get("inst"));
             if (o.get("im") != null) ob.im = b64((String) o.get("im"));
             if (o.get("ic") != null) ob.ic = b64((String) o.get("ic"));
@@ -603,6 +613,8 @@ public final class NRender {
             liteOn = env[26] > 0.5f;
             // The scene always goes through the offscreen buffer (dynamic resolution, glow, sharpening, edge AA).
             boolean bloom = env[19] > 0.5f && !failed, postOn = !failed;
+            shadowNow = shadowOk && !liteOn && env[28] > 0.5f && postOn;
+            if (shadowNow) shadowPass();
             float rs = Math.max(0.3f, Math.min(1f, renderScale * (env[25] > 0 ? env[25] : 1f)));
             rw = postOn ? Math.max(16, Math.round(w * rs)) : w;
             rh = postOn ? Math.max(16, Math.round(h * rs)) : h;
@@ -635,6 +647,58 @@ public final class NRender {
         framesSec++;
         drawNsSec += dt;
         if (dt > drawNsMax) drawNsMax = dt;
+    }
+
+    /**
+     * Everything near the climber that throws a shadow, drawn once from the light's side into a depth picture. The square
+     * moves in whole pixels of that picture, otherwise every shadow's edge would crawl as the climber walks.
+     */
+    private void shadowPass() {
+        float dx = env[15], dy = env[16], dz = env[17];
+        // right = up x d, up = d x right
+        float rx = dz, rz = -dx, rl = (float) Math.sqrt(rx * rx + rz * rz);
+        if (rl < 1e-3f) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
+        float ux = dy * rz, uy = dz * rx - dx * rz, uz = -dy * rx;
+        float texel = 2 * SH_R / SH_N;
+        float cx = env[29], cy = env[30], cz = env[31];
+        float sx = Math.round((rx * cx + rz * cz) / texel) * texel, sy = Math.round((ux * cx + uy * cy + uz * cz) / texel) * texel, sz = dx * cx + dy * cy + dz * cz;
+        float[] m = light;
+        m[0] = rx / SH_R; m[4] = 0; m[8] = rz / SH_R; m[12] = -sx / SH_R;
+        m[1] = ux / SH_R; m[5] = uy / SH_R; m[9] = uz / SH_R; m[13] = -sy / SH_R;
+        m[2] = -dx / SH_D; m[6] = -dy / SH_D; m[10] = -dz / SH_D; m[14] = sz / SH_D;
+        m[3] = m[7] = m[11] = 0; m[15] = 1;
+        gl.bindFramebuffer(GLC.FRAMEBUFFER, shFbo);
+        gl.viewport(0, 0, SH_N, SH_N);
+        depthMask(true);
+        depthTest(true);
+        blend(false, 0);
+        cull(false, 0);
+        gl.depthFunc(GLC.LEQUAL);
+        gl.clear(GLC.DEPTH_BUFFER_BIT);
+        useProgram(depthP.id);
+        gl.uniformMatrix4fv(depthP.lView, m);
+        depthP.inst = -1;
+        for (int k = 0, n = objs.size(); k < n; k++) {
+            Obj o = objs.get(k);
+            if (!o.vis || !o.cs || o.kind != 0 || o.eye || o.g >= geos.length || o.m >= mats.length) continue;
+            Mat mt = mats[o.m];
+            Geo g = geos[o.g];
+            if (g == null || mt == null || mt.custom || (mt.st.length > 8 && mt.st[8] == 0)) continue;
+            if (o.bs != null && o.fc) {
+                float[] w = o.mw;
+                float bx = o.bs[0], by = o.bs[1], bz = o.bs[2];
+                float px = w[0] * bx + w[4] * by + w[8] * bz + w[12], py = w[1] * bx + w[5] * by + w[9] * bz + w[13], pz = w[2] * bx + w[6] * by + w[10] * bz + w[14];
+                float rad = o.bs[3] * Math.max(len(w[0], w[1], w[2]), Math.max(len(w[4], w[5], w[6]), len(w[8], w[9], w[10])));
+                if (Math.abs(rx * px + rz * pz - sx) > SH_R + rad || Math.abs(ux * px + uy * py + uz * pz - sy) > SH_R + rad || Math.abs(dx * px + dy * py + dz * pz - sz) > SH_D + rad) continue;
+            }
+            prepare(o, g, depthP);
+            bindVao(o.vao);
+            gl.uniformMatrix4fv(depthP.lModel, o.mw);
+            int in = o.inst > 0 ? 1 : 0;
+            if (in != depthP.inst) { depthP.inst = in; gl.uniform1i(depthP.lInst, in); }
+            drawGeo(o, g);
+        }
+        bindVao(0);
     }
 
     private void resetState() {
@@ -900,6 +964,16 @@ public final class NRender {
         int start = Math.max(0, g.drStart), count = g.drCount < 0 ? total - start : Math.min(g.drCount, total - start);
         if (count <= 0) return;
         if (o.kind == 0) tris += count / 3 * Math.max(1, o.inst);
+        drawRaw(o, g, mode, start, count);
+    }
+
+    private void drawGeo(Obj o, Geo g) {
+        int total = g.ibo != 0 ? g.idxCount : g.vertCount;
+        int start = Math.max(0, g.drStart), count = g.drCount < 0 ? total - start : Math.min(g.drCount, total - start);
+        if (count > 0) drawRaw(o, g, GLC.TRIANGLES, start, count);
+    }
+
+    private void drawRaw(Obj o, Geo g, int mode, int start, int count) {
         if (g.ibo != 0) {
             int bytes = g.idxType == GLC.UNSIGNED_INT ? 4 : 2;
             if (o.inst > 0) gl.drawElementsInstanced(mode, count, g.idxType, start * bytes, o.inst);
@@ -967,6 +1041,8 @@ public final class NRender {
     private void eyeView(Prog p, Obj o) {
         if (p.eyeNow == o.eye) return;
         p.eyeNow = o.eye;
+        // Its place isn't one in the world, so no shadow can be looked up for it.
+        if (p.lShK >= 0) gl.uniform1f(p.lShK, o.eye ? 0 : 1);
         if (p.lView >= 0) gl.uniformMatrix4fv(p.lView, o.eye ? viewEye : view);
         if (p.lCam >= 0) {
             if (o.eye) gl.uniform3f(p.lCam, 0, 0, 0);
@@ -994,6 +1070,8 @@ public final class NRender {
             if (p.lMoonC >= 0) gl.uniform3f(p.lMoonC, env[11], env[12], env[13]);
             if (p.lMoonI >= 0) gl.uniform1f(p.lMoonI, env[14]);
             if (p.lMoonD >= 0) gl.uniform3f(p.lMoonD, env[15], env[16], env[17]);
+            if (p.lLight >= 0) gl.uniformMatrix4fv(p.lLight, light);
+            if (p.lShK >= 0) gl.uniform1f(p.lShK, 1);
         }
         eyeView(p, o);
         gl.uniformMatrix4fv(p.lModel, o.mw);
@@ -1086,7 +1164,7 @@ public final class NRender {
         }
         if (o.kind == 2 || m.sprite) return sprite;
         if (liteOn) return lite;
-        return m.lit ? lit : basic;
+        return m.lit ? (shadowNow ? litS : lit) : basic;
     }
 
     private static final String COMMON = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
@@ -1266,7 +1344,25 @@ public final class NRender {
             + "}\n"
 ;
 
-    private static final String LIT_FS = COMMON + TONE + FOG + PATTERN
+    private static final String DEPTH_VS = COMMON
+            + "layout(location=0) in vec3 position; layout(location=5) in vec4 im0; layout(location=6) in vec4 im1; layout(location=7) in vec4 im2; layout(location=8) in vec4 im3;\n"
+            + "uniform mat4 uModel, uView; uniform int uInst;\n"
+            + "void main(){ mat4 m = uInst == 1 ? uModel * mat4(im0, im1, im2, im3) : uModel; gl_Position = uView * (m * vec4(position, 1.0)); }\n";
+    private static final String DEPTH_FS = "#version 300 es\nprecision mediump float;\nvoid main(){}\n";
+
+    // How much of the sun or moon gets here: four soft looks into the shadow picture, fading out toward its edge.
+    private static final String SHADOW = "uniform mat4 uLight; uniform float uShK; uniform highp sampler2DShadow uShadow;\n"
+            + "float smuShadow(vec3 w, vec3 n, float nl){ if (uShK < 0.5) return 1.0;\n"
+            + "  vec3 q = (uLight * vec4(w + n * (0.05 + 0.09 * (1.0 - nl)), 1.0)).xyz; vec2 e = abs(q.xy);\n"
+            + "  float m = max(e.x, e.y); if (m > 0.98 || abs(q.z) > 1.0) return 1.0;\n"
+            + "  q = q * 0.5 + 0.5; q.z -= 0.0006; const float t = 0.8 / 1024.0;\n"
+            + "  float s = texture(uShadow, q + vec3(-t, -t, 0.0)) + texture(uShadow, q + vec3(t, -t, 0.0)) + texture(uShadow, q + vec3(-t, t, 0.0)) + texture(uShadow, q + vec3(t, t, 0.0));\n"
+            + "  return mix(0.28 + s * 0.18, 1.0, smoothstep(0.82, 0.98, m)); }\n";
+
+    private static final String LIT_FS = litFs(false), LIT_S_FS = litFs(true);
+
+    private static String litFs(boolean shadow) {
+        return COMMON + TONE + FOG + PATTERN + (shadow ? SHADOW : "float smuShadow(vec3 w, vec3 n, float nl){ return 1.0; }\n")
             + "in vec3 vW; in vec3 vN; in vec3 vGlow; in vec3 vIC; in vec2 vUv; out vec4 outColor;\n"
             + "uniform vec3 uColor, uEmissive, cameraPosition, uHemiSky, uHemiGround, uMoonColor, uMoonDir;\n"
             + "uniform float uOpacity, uRough, uMetal, uHemiI, uMoonI; uniform int uPanel, uHasTex, uSpec; uniform sampler2D uTex, uEmTex;\n"
@@ -1287,12 +1383,16 @@ public final class NRender {
             + "  float nl = dot(n, uMoonDir);\n"
             + "  if (nl > 0.0) { vec3 lit = diff * 0.3183099;\n"
             + "    if (uSpec > 0) { vec3 h = normalize(uMoonDir + v); float nv = max(dot(n, v), 1e-4); lit += Fs(f0, max(dot(v, h), 0.0)) * Vg(a, nl, nv) * Dg(a, max(dot(n, h), 0.0)); }\n"
-            + "    col += uMoonColor * uMoonI * nl * lit; }\n"
+            + "    col += uMoonColor * uMoonI * nl * smuShadow(vW, n, nl) * lit; }\n"
+            // Edge light from the sky: shapes stand out from what is behind them, in the dark most of all (render.js RIM).
+            + "  float rim = 1.0 - max(dot(n, v), 0.0); rim *= rim * rim;\n"
+            + "  col += (base * 0.7 + 0.03) * uHemiSky * uHemiI * rim * (0.35 + 0.65 * max(n.y + 0.4, 0.0)) * 0.42;\n"
             + "  vec3 em = uEmissive; if (uHasTex == 1 || uHasTex == 3) em *= texc; else if (uHasTex == 4) em *= smuLin(texture(uEmTex, vUv).rgb);\n"
             + "  col += em + vGlow;\n"
             + "  col = smuFog(col);\n"
             + "  outColor = vec4(smuSRGB(smuTone(min(col, vec3(40.0)))), uOpacity);\n"
             + "}\n";
+    }
 
     private static final String BASIC_FS = COMMON + TONE + FOG
             + "in vec3 vW; in vec3 vN; in vec3 vGlow; in vec3 vIC; in vec2 vUv; out vec4 outColor;\n"
@@ -1374,7 +1474,7 @@ public final class NRender {
     // (unsharp mask), then the glow on top. Both use the same four corner samples, so together they cost
     // little more than one of them alone.
     private static final String COMP_FS = POST_FS
-            + "in highp vec2 vUv; out vec4 o; uniform sampler2D uScene, uB1, uB2; uniform float uStr, uSharp, uAA; uniform highp vec2 uTexel, uUvScale;\n"
+            + "in highp vec2 vUv; out vec4 o; uniform sampler2D uScene, uB1, uB2; uniform float uStr, uSharp, uAA, uSat, uVig; uniform highp vec2 uTexel, uUvScale;\n"
             // The scene fills the lower-left uUvScale part of its texture; never read outside that part.
             + "vec3 S(highp vec2 p){ return texture(uScene, min(p, uUvScale - uTexel * 0.5)).rgb; }\n"
             + "float Lu(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }\n"
@@ -1399,7 +1499,10 @@ public final class NRender {
             + "    }\n"
             + "  }\n"
             + "  if (uStr > 0.0) c += (texture(uB1, vUv).rgb * 0.45 + texture(uB2, vUv).rgb * 0.65) * uStr;\n"
-            + "  o = vec4(min(c, vec3(1.0)), 1.0); }\n";
+            // The finish: richer colour, a touch more contrast, corners a little darker (the same as in render.js).
+            + "  c = clamp(c, 0.0, 1.0); c = max(mix(vec3(Lu(c)), c, uSat), vec3(0.0)); c = min(c, vec3(1.0)); c = mix(c, c * c * (3.0 - 2.0 * c), 0.2);\n"
+            + "  vec2 q = vec2(vUv) - 0.5; c *= 1.0 - uVig * dot(q, q);\n"
+            + "  o = vec4(c, 1.0); }\n";
 
     private int shader(int type, String src, String what) {
         int s = gl.createShader(type);
@@ -1435,6 +1538,7 @@ public final class NRender {
         p.lPanel = loc(p, "uPanel"); p.lHasTex = loc(p, "uHasTex"); p.lCam = loc(p, "cameraPosition"); p.lHemiS = loc(p, "uHemiSky"); p.lHemiG = loc(p, "uHemiGround");
         p.lHemiI = loc(p, "uHemiI"); p.lMoonC = loc(p, "uMoonColor"); p.lMoonI = loc(p, "uMoonI"); p.lMoonD = loc(p, "uMoonDir"); p.lFogC = loc(p, "uFogColor");
         p.lFogD = loc(p, "uFogDensity"); p.lFog = loc(p, "uFog"); p.lExp = loc(p, "smuExposure"); p.lSpec = loc(p, "uSpec"); p.lKind = loc(p, "uKind"); p.lFogOut = loc(p, "uFogOut");
+        p.lLight = loc(p, "uLight"); p.lShK = loc(p, "uShK");
         if (custom) {
             p.lMM = loc(p, "modelMatrix"); p.lMV = loc(p, "modelViewMatrix"); p.lView = loc(p, "viewMatrix"); p.lProj = loc(p, "projectionMatrix");
             p.lFC = loc(p, "fogColor"); p.lFD = loc(p, "fogDensity");
@@ -1442,10 +1546,11 @@ public final class NRender {
         // Samplers never change: the material's map on unit 0, the baked noise on its own unit.
         gl.useProgram(id);
         sProg = id;
-        Integer tx = p.u.get("uTex"), nz = p.u.get("uNoise"), et = p.u.get("uEmTex");
+        Integer tx = p.u.get("uTex"), nz = p.u.get("uNoise"), et = p.u.get("uEmTex"), sh = p.u.get("uShadow");
         if (tx != null) gl.uniform1i(tx, 0);
         if (et != null) gl.uniform1i(et, EM_UNIT);
         if (nz != null) gl.uniform1i(nz, NOISE_UNIT);
+        if (sh != null) gl.uniform1i(sh, SH_UNIT);
         return p;
     }
 
@@ -1515,17 +1620,49 @@ public final class NRender {
 
     private static final String[] STD_U = {"uModel", "uView", "uProj", "uUv", "uInst", "uColor", "uEmissive", "uOpacity", "uRough", "uMetal",
             "uPanel", "uHasTex", "uTex", "cameraPosition", "uHemiSky", "uHemiGround", "uHemiI", "uMoonColor", "uMoonI", "uMoonDir",
-            "uFogColor", "uFogDensity", "uFog", "smuExposure", "uNoise", "uSpec", "uKind", "uFogOut", "uEmTex"};
+            "uFogColor", "uFogDensity", "uFog", "smuExposure", "uNoise", "uSpec", "uKind", "uFogOut", "uEmTex", "uLight", "uShK", "uShadow"};
+
+    /** The shadow picture and its two programs. Any trouble with it and the game goes on without. */
+    private void makeShadow() {
+        shadowOk = false;
+        try {
+            shTex = gl.genTexture();
+            gl.activeTexture(GLC.TEXTURE0 + SH_UNIT);
+            gl.bindTexture(GLC.TEXTURE_2D, shTex);
+            gl.texImage2D(GLC.TEXTURE_2D, 0, GLC.DEPTH_COMPONENT16, SH_N, SH_N, GLC.DEPTH_COMPONENT, GLC.UNSIGNED_SHORT, null);
+            gl.texParameteri(GLC.TEXTURE_2D, GLC.TEXTURE_MIN_FILTER, GLC.LINEAR);
+            gl.texParameteri(GLC.TEXTURE_2D, GLC.TEXTURE_MAG_FILTER, GLC.LINEAR);
+            gl.texParameteri(GLC.TEXTURE_2D, GLC.TEXTURE_WRAP_S, GLC.CLAMP_TO_EDGE);
+            gl.texParameteri(GLC.TEXTURE_2D, GLC.TEXTURE_WRAP_T, GLC.CLAMP_TO_EDGE);
+            gl.texParameteri(GLC.TEXTURE_2D, GLC.TEXTURE_COMPARE_MODE, GLC.COMPARE_REF_TO_TEXTURE);
+            gl.texParameteri(GLC.TEXTURE_2D, GLC.TEXTURE_COMPARE_FUNC, GLC.LEQUAL);
+            gl.activeTexture(GLC.TEXTURE0);
+            shFbo = gl.genFramebuffer();
+            gl.bindFramebuffer(GLC.FRAMEBUFFER, shFbo);
+            gl.framebufferTexture2D(GLC.FRAMEBUFFER, GLC.DEPTH_ATTACHMENT, GLC.TEXTURE_2D, shTex, 0);
+            boolean whole = gl.checkFramebufferStatus(GLC.FRAMEBUFFER) == GLC.FRAMEBUFFER_COMPLETE;
+            gl.bindFramebuffer(GLC.FRAMEBUFFER, 0);
+            if (whole) {
+                depthP = program(DEPTH_VS, DEPTH_FS, "depth", false, STD_U);
+                litS = program(STD_VS, LIT_S_FS, "litS", false, STD_U);
+                shadowOk = depthP.id != 0 && litS.id != 0;
+            }
+        } catch (Throwable e) {
+            log.log("shadows: " + e);
+        }
+        if (!shadowOk) log.log("no shadows on this phone");
+    }
 
     private void buildPrograms() {
         makeNoise();
         lit = program(STD_VS, LIT_FS, "lit", false, STD_U);
         lite = program(LITE_VS, LITE_FS, "lite", false, STD_U);
+        makeShadow();
         basic = program(STD_VS, BASIC_FS, "basic", false, STD_U);
         sprite = program(SPRITE_VS, SPRITE_FS, "sprite", false, STD_U);
         bright = program(POST_VS, BRIGHT_FS, "bright", false, "uSrc", "uThr", "uUvScale", "uTexel");
         blur = program(POST_VS, BLUR_FS, "blur", false, "uSrc", "uDir");
-        comp = program(POST_VS, COMP_FS, "comp", false, "uScene", "uB1", "uB2", "uStr", "uSharp", "uAA", "uTexel", "uUvScale");
+        comp = program(POST_VS, COMP_FS, "comp", false, "uScene", "uB1", "uB2", "uStr", "uSharp", "uAA", "uTexel", "uUvScale", "uSat", "uVig");
         // Fullscreen triangle for post passes, and a unit quad for sprites (x, y, z, u, v).
         quadVbo = gl.genBuffer();
         gl.bindBuffer(GLC.ARRAY_BUFFER, quadVbo);
@@ -1551,6 +1688,8 @@ public final class NRender {
     public List<String[]> allSources() {
         List<String[]> out = new ArrayList<>();
         out.add(new String[]{"lit", STD_VS, LIT_FS});
+        out.add(new String[]{"litS", STD_VS, LIT_S_FS});
+        out.add(new String[]{"depth", DEPTH_VS, DEPTH_FS});
         out.add(new String[]{"lite", LITE_VS, LITE_FS});
         out.add(new String[]{"basic", STD_VS, BASIC_FS});
         out.add(new String[]{"sprite", SPRITE_VS, SPRITE_FS});
@@ -1678,6 +1817,8 @@ public final class NRender {
         u(comp, "uStr", bloom ? env[20] : 0);
         u(comp, "uSharp", env[23]);
         u(comp, "uAA", env[24]);
+        u(comp, "uSat", env[32] > 0 ? env[32] : 1);
+        u(comp, "uVig", env[33]);
         Integer tl = comp.u.get("uTexel");
         if (tl != null) gl.uniform2f(tl, 1f / w, 1f / h);
         Integer us = comp.u.get("uUvScale");
@@ -1735,8 +1876,8 @@ public final class NRender {
     }
 
     /** Background clear colour through the same tone curve and sRGB encoding as the shaders. */
-    private static float out(float c) {
-        float v = Math.max(0, c * 1.1f / 0.6f);
+    private float out(float c) {
+        float v = Math.max(0, c * (env[18] > 0 ? env[18] : 1.1f) / 0.6f);
         v = (v * (v + 0.0245786f) - 0.000090537f) / (v * (0.983729f * v + 0.4329510f) + 0.238081f);
         v = Math.min(1, Math.max(0, v));
         return v <= 0.0031308f ? v * 12.92f : (float) (1.055 * Math.pow(v, 1 / 2.4) - 0.055);

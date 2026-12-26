@@ -7,15 +7,15 @@
 // resolution setting, the others multiply or switch the player's own settings. Step 4 changes to per corner
 // lighting, which is so much cheaper that the resolution can go back up.
 export const STEPS = [
-  { res: 1, aa: 1, sharp: 1, glow: 1, lite: 0, far: 0 },
-  { res: 0.9, aa: 1, sharp: 1, glow: 1, lite: 0, far: 0 },
-  { res: 0.8, aa: 0, sharp: 1, glow: 1, lite: 0, far: 0 },
-  { res: 0.7, aa: 0, sharp: 1, glow: 1, lite: 0, far: 0 },
-  { res: 0.85, aa: 0, sharp: 0.7, glow: 1, lite: 1, far: 240 },
-  { res: 0.7, aa: 0, sharp: 0.7, glow: 1, lite: 1, far: 180 },
-  { res: 0.6, aa: 0, sharp: 0.5, glow: 0, lite: 1, far: 130 },
-  { res: 0.5, aa: 0, sharp: 0, glow: 0, lite: 1, far: 100 },
-  { res: 0.45, aa: 0, sharp: 0, glow: 0, lite: 1, far: 75 },
+  { res: 1, sh: 1, aa: 1, sharp: 1, glow: 1, lite: 0, far: 0 },
+  { res: 0.9, sh: 1, aa: 1, sharp: 1, glow: 1, lite: 0, far: 0 },
+  { res: 0.8, sh: 1, aa: 0, sharp: 1, glow: 1, lite: 0, far: 0 },
+  { res: 0.7, sh: 0, aa: 0, sharp: 1, glow: 1, lite: 0, far: 0 },
+  { res: 0.85, sh: 0, aa: 0, sharp: 0.7, glow: 1, lite: 1, far: 240 },
+  { res: 0.7, sh: 0, aa: 0, sharp: 0.7, glow: 1, lite: 1, far: 180 },
+  { res: 0.6, sh: 0, aa: 0, sharp: 0.5, glow: 0, lite: 1, far: 130 },
+  { res: 0.5, sh: 0, aa: 0, sharp: 0, glow: 0, lite: 1, far: 100 },
+  { res: 0.45, sh: 0, aa: 0, sharp: 0, glow: 0, lite: 1, far: 75 },
 ];
 
 const HOT = 0.8, COOL = 0.5, FITS = 0.72;

@@ -9,6 +9,19 @@ import { useBakedNoise } from './pattern.js';
 import { hueShift } from './level.js';
 import { ON_PC } from './platform.js';
 
+// The finish of the picture: colour strength and how much darker the corners are. NRender does the same (COMP_FS).
+const SAT = 1.12, VIG = 0.42;
+// Edge light from the sky on everything lit: shapes stand out from what is behind them, in the dark most of all.
+// Added to three.js' own lighting before any shader is made. NRender does the same (LIT_FS).
+THREE.ShaderChunk.lights_fragment_end += `
+#if defined( STANDARD ) && NUM_HEMI_LIGHTS > 0
+{
+  float smuRim = 1.0 - max(dot(geometryNormal, geometryViewDir), 0.0); smuRim *= smuRim * smuRim;
+  reflectedLight.indirectDiffuse += (material.diffuseColor * 0.7 + 0.03) * hemisphereLights[0].skyColor * smuRim * (0.35 + 0.65 * max(dot(geometryNormal, hemisphereLights[0].direction) + 0.4, 0.0)) * 0.42;
+}
+#endif
+`;
+
 export const QUALITY = {
   low: { dpr: 1.0, bloom: false, shadow: 0, rain: 1200, ocean: 48, samples: 0 },
   high: { dpr: 1.5, bloom: true, shadow: 1024, rain: 2600, ocean: 96, samples: 4 },
@@ -19,24 +32,24 @@ const BOLT_PTS = 15;
 
 // Look of each map: sky, sun, sea, lights, rain and glow. Fog colours come from the level's zones.
 const THEMES = {
-  storm: { key: 'storm', top: 0x182436, glow: 0xffd890, day: 0, sun: 0, sunCol: 0xffe2b0, cloud: 1, horK: 1.6, seaK: 1.8, hemiSky: 0x9aa8c8, hemiGround: 0x202630,
-    hemi: 0.85, light: 0xc0ccf0, lightI: 1.35, dir: [0.45, 1, 0.3], deep: 0x03080c, shallow: 0x03080c, shallowR: 0, amp: 1.0, foam: 0.55, scatter: 0x0b2a30, clear: 0, shore: 0, rain: 1, fog: 0.0085, exposure: 1.22, bloom: [0.9, 0.5, 0.62] },
+  storm: { key: 'storm', top: 0x24384f, glow: 0xffd890, day: 0, sun: 0, sunCol: 0xffe2b0, cloud: 1, horK: 1.6, seaK: 1.8, hemiSky: 0xa9bce0, hemiGround: 0x3a4660,
+    hemi: 1.75, light: 0xc0ccf0, lightI: 2.5, dir: [0.45, 1, 0.3], deep: 0x03080c, shallow: 0x03080c, shallowR: 0, amp: 1.0, foam: 0.55, scatter: 0x0b2a30, clear: 0, shore: 0, rain: 1, fog: 0.0066, fogK: 1.35, exposure: 1.35, bloom: [0.9, 0.5, 0.62] },
   sunny: { key: 'sunny', top: 0x2f7fd0, glow: 0xfff2c0, day: 1, sun: 1, sunCol: 0xfff0d2, cloud: 0.55, horK: 1.0, seaK: 0.75, hemiSky: 0xcfe8ff, hemiGround: 0xd8c39a,
-    hemi: 1.15, light: 0xfff2de, lightI: 2.7, dir: [0.55, 0.75, 0.38], deep: 0x0a4a72, shallow: 0x3fd8c8, shallowR: 70, amp: 0.5, foam: 0.22, scatter: 0x2ad0c0, clear: 1, shore: 41.2, rain: 0, fog: 0.0036, exposure: 1.0, bloom: [0.32, 0.4, 0.95] },
-  forest: { key: 'forest', top: 0x4a7f9a, glow: 0xffe8b0, day: 0.8, sun: 0.75, sunCol: 0xffd49a, cloud: 0.7, horK: 1.05, seaK: 0.8, hemiSky: 0xb9d9c4, hemiGround: 0x3c4a2a,
-    hemi: 1.05, light: 0xffe2b4, lightI: 2.1, dir: [-0.5, 0.62, 0.45], deep: 0x082624, shallow: 0x1f5a48, shallowR: 110, amp: 0.42, foam: 0.18, scatter: 0x1f7a5a, clear: 0.45, shore: 89.2, rain: 0, fog: 0.0072, exposure: 1.05, bloom: [0.6, 0.45, 0.78] },
+    hemi: 1.25, light: 0xfff2de, lightI: 3.1, dir: [0.55, 0.75, 0.38], deep: 0x0a4a72, shallow: 0x3fd8c8, shallowR: 70, amp: 0.5, foam: 0.22, scatter: 0x2ad0c0, clear: 1, shore: 41.2, sat: 1.24, rain: 0, fog: 0.0036, exposure: 1.0, bloom: [0.32, 0.4, 0.95] },
+  forest: { key: 'forest', top: 0x4a7f9a, glow: 0xffe8b0, day: 0.8, sun: 0.75, sunCol: 0xffd49a, cloud: 0.7, horK: 1.05, seaK: 0.8, hemiSky: 0xb9d9c4, hemiGround: 0x64783e,
+    hemi: 1.55, light: 0xffe2b4, lightI: 2.7, dir: [-0.5, 0.62, 0.45], deep: 0x082624, shallow: 0x1f5a48, shallowR: 110, amp: 0.42, foam: 0.18, scatter: 0x1f7a5a, clear: 0.45, shore: 89.2, rain: 0, fog: 0.0056, fogK: 1.15, exposure: 1.15, bloom: [0.6, 0.45, 0.78] },
   // Inside a volcano: light from the opening above, glow from the lava lake below (the "sea" is lava).
-  volcano: { key: 'volcano', top: 0x1c0806, glow: 0xff8a3a, day: 0.25, sun: 0, sunCol: 0xff8040, cloud: 0.85, horK: 1.3, seaK: 0.35, hemiSky: 0xffb08a, hemiGround: 0xff5a20,
-    hemi: 1.0, light: 0xffb88a, lightI: 1.3, dir: [0.2, 1, 0.1], deep: 0xff4a10, deepK: 2.4, shallow: 0xff4a10, shallowR: 0, amp: 0.22, foam: 0, scatter: 0x000000, clear: 0, shore: 0, lava: 1, rain: 0, fog: 0.008, exposure: 1.05, bloom: [1.0, 0.55, 0.7] },
+  volcano: { key: 'volcano', top: 0x1c0806, glow: 0xff8a3a, day: 0.25, sun: 0, sunCol: 0xff8040, cloud: 0.85, horK: 1.3, seaK: 0.35, hemiSky: 0xffc8aa, hemiGround: 0xff5a20,
+    hemi: 2.1, light: 0xffb88a, lightI: 2.9, dir: [0.2, 1, 0.1], deep: 0xff4a10, deepK: 2.4, shallow: 0xff4a10, shallowR: 0, amp: 0.22, foam: 0, scatter: 0x000000, clear: 0, shore: 0, lava: 1, rain: 0, fog: 0.0066, exposure: 1.18, bloom: [1.0, 0.55, 0.7] },
   // A neon city at night: a deep blue sky going pink where the city lights it, moonlight, a dark bay.
-  city: { key: 'city', top: 0x0b0a26, glow: 0xff6ab0, day: 0.12, sun: 0, sunCol: 0xc8d0ff, cloud: 0.6, horK: 1.3, seaK: 1.0, hemiSky: 0x9088e8, hemiGround: 0x5a2c50,
-    hemi: 0.95, light: 0xb4bcff, lightI: 1.0, dir: [0.4, 1, 0.3], deep: 0x060a1c, shallow: 0x060a1c, shallowR: 0, amp: 0.5, foam: 0.25, scatter: 0x2a1a5a, clear: 0, shore: 0, rain: 0, fog: 0.0045, exposure: 1.15, bloom: [0.95, 0.55, 0.62] },
+  city: { key: 'city', top: 0x0b0a26, glow: 0xff6ab0, day: 0.12, sun: 0, sunCol: 0xc8d0ff, cloud: 0.6, horK: 1.3, seaK: 1.0, hemiSky: 0xa09cf0, hemiGround: 0x84427a,
+    hemi: 1.7, light: 0xb4bcff, lightI: 1.9, dir: [0.4, 1, 0.3], deep: 0x060a1c, shallow: 0x060a1c, shallowR: 0, amp: 0.5, foam: 0.25, scatter: 0x2a1a5a, clear: 0, shore: 0, rain: 0, fog: 0.0045, exposure: 1.25, bloom: [0.95, 0.55, 0.62] },
 };
 
 // Waterfall: a bright tropical day over a crystal clear lagoon.
 THEMES.waterfall = { key: 'waterfall', top: 0x3a9ae0, glow: 0xfff6d0, day: 1, sun: 1, sunCol: 0xfff4dc, cloud: 0.45, horK: 1.0, seaK: 0.8, hemiSky: 0xd0f0ff, hemiGround: 0x8ac890,
   hemi: 1.15, light: 0xfff4e4, lightI: 2.6, dir: [0.4, 0.8, -0.45], deep: 0x0a5a80, shallow: 0x30d8c8, shallowR: 48, amp: 0.28, foam: 0.15, scatter: 0x3ff0d8, clear: 0.6, shore: 37.2,
-  rain: 0, fog: 0.0034, exposure: 1.0, bloom: [0.35, 0.4, 0.95] };
+  sat: 1.24, rain: 0, fog: 0.0034, exposure: 1.0, bloom: [0.35, 0.4, 0.95] };
 
 // A generated map's look (level.js mapDef): its world's sky with the colours turned round (hue), maybe another time of day,
 // and for a holiday its own few colours on top.
@@ -184,7 +197,7 @@ export class Renderer {
     this.eye = 0;
     this.theme = THEMES.storm;
     // Player picture settings: sharpening 0..1, edge anti-aliasing on/off, glow strength multiplier.
-    this.look = { sharp: 0.35, aa: true, glow: 1, scale: 1, lite: 0, far: 0 };
+    this.look = { sharp: 0.35, aa: true, glow: 1, scale: 1, lite: 0, far: 0, shadow: 0 };
 
     this.hemi = new THREE.HemisphereLight(0x8a98c8, 0x141824, 0.6);
     this.moon = new THREE.DirectionalLight(0xb8c4ff, 1.15);
@@ -194,6 +207,8 @@ export class Renderer {
     sc.left = sc.bottom = -24; sc.right = sc.top = 24; sc.near = 1; sc.far = 140;
     this.moon.shadow.bias = -0.0004;
     this.moon.shadow.normalBias = 0.04;
+    // Shade stays light enough to see where to step.
+    this.moon.shadow.intensity = 0.72;
 
     this.makeSky();
     this.makeOcean(q);
@@ -234,7 +249,17 @@ export class Renderer {
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.42, 0.88);
       this.composer.addPass(this.bloom);
-      this.composer.addPass(new OutputPass());
+      const out = new OutputPass(), end = out.material.fragmentShader.lastIndexOf('}');
+      out.uniforms.uSat = this.satU = { value: SAT };
+      out.material.uniforms = out.uniforms;
+      out.material.fragmentShader = out.material.fragmentShader.slice(0, end).replace('void main()', 'uniform float uSat;\nvoid main()') + `
+        vec3 g = clamp(gl_FragColor.rgb, 0.0, 1.0);
+        g = clamp(mix(vec3(dot(g, vec3(0.299, 0.587, 0.114))), g, uSat), 0.0, 1.0);
+        g = mix(g, g * g * (3.0 - 2.0 * g), 0.2);
+        vec2 q = vUv - 0.5;
+        gl_FragColor.rgb = g * (1.0 - ${VIG.toFixed(2)} * dot(q, q));
+      }`;
+      this.composer.addPass(out);
     }
     this.resize();
   }
@@ -290,7 +315,7 @@ export class Renderer {
       fragmentShader: `uniform float uTime, uFlash, uEye, uSun, uCloud, uDay, uLite; uniform vec3 uTop, uHor, uGlow, uSunDir, uSunCol; varying vec3 vDir; ${this.native ? NOISE_BAKED : NOISE}
         void main(){
           vec3 d = normalize(vDir); float h = d.y;
-          vec3 col = mix(uHor, uTop, smoothstep(-0.05, 0.55, h));
+          vec3 col = mix(uHor, uTop, smoothstep(-0.03, 0.4, h));
           float sd = max(dot(d, uSunDir), 0.0);
           float sd2 = sd * sd, sd4 = sd2 * sd2;
           col += uSunCol * sd4 * sd4 * 0.25 * uSun;
@@ -601,6 +626,7 @@ export class Renderer {
     this.scene.fog.density = T.fog;
     this.rain.visible = T.rain > 0 && this.safe < 3;
     this.exp = T.exposure;
+    if (this.satU) this.satU.value = T.sat ?? SAT;
     if (this.r) this.r.toneMappingExposure = this.exp * this.bright;
     // Only what really shines should glow: at full strength these wash out the whole picture.
     if (this.bloom) { this.bloom.strength = T.bloom[0] * 0.45; this.bloom.radius = T.bloom[1] * 0.8; this.bloom.threshold = Math.max(T.bloom[2], 0.9); }
@@ -699,7 +725,7 @@ export class Renderer {
 
   // Lights, fog and post settings for the native renderer (layout matches NRender.env).
   env() {
-    const e = this.envA || (this.envA = new Array(28).fill(0));
+    const e = this.envA || (this.envA = new Array(34).fill(0));
     const f = this.scene.fog, hs = this.hemi.color, hg = this.hemi.groundColor, mc = this.moon.color, mp = this.moon.position, mt = this.moon.target.position, T = this.theme, L = this.look;
     let dx = mp.x - mt.x, dy = mp.y - mt.y, dz = mp.z - mt.z;
     const dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
@@ -713,6 +739,9 @@ export class Renderer {
     e[20] = T.bloom[0] * L.glow; e[21] = T.bloom[1]; e[22] = T.bloom[2]; e[23] = L.sharp; e[24] = L.aa ? 1 : 0;
     e[25] = L.scale; e[26] = L.lite;
     // Where the native side stops drawing. Past this the fog has already swallowed everything.
+    // Shadows round this spot, and the finish: colour strength and how dark the corners go.
+    e[28] = L.shadow ? 1 : 0; e[29] = mt.x; e[30] = mt.y; e[31] = mt.z;
+    e[32] = T.sat ?? SAT; e[33] = VIG;
     e[27] = L.far || (f.density > 0 ? 3 / f.density : 0);
     return e;
   }

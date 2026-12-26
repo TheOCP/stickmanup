@@ -290,6 +290,8 @@ export class TitleShow {
     this.world.pushOut(P, 0.3, this.o);
     cam.position.set(P.x, P.y, P.z);
     cam.lookAt(L.x, L.y, L.z);
+    // The menu covers the left and the bottom: the team stands clear of both.
+    cam.rotateY(Math.min(0.24, 0.13 * cam.aspect) + (innerHeight < 450 ? 0.05 : 0)); cam.rotateX(-0.07);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
   }
 }

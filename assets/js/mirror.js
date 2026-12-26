@@ -346,6 +346,7 @@ export class Mirror {
     e.size = this.defUsed - used0 + 100;
     this.total += e.size;
     if (e.eye) d.eye = 1;
+    if (o.castShadow) d.cs = 1;
     this.objs.set(id, e);
     this.list.push(e);
     this.defs().o.push(d);
